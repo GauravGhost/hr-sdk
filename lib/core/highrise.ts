@@ -13,6 +13,13 @@ interface PendingRequest {
   resolve: (value: any) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
+  /** Return the reply as sent (keys that are data, like item ids, must not be camelCased). */
+  raw: boolean;
+}
+
+export interface RequestOptions {
+  /** Skip camelCase key conversion of the reply. */
+  raw?: boolean;
 }
 
 /** Identity of the current session, from SessionMetadata (per client, never global). */
@@ -212,7 +219,7 @@ export class Highrise extends EventEmitter {
   // ─────────────────────────── request / response ───────────────────────────
 
   /** Send a payload that carries `rid` and resolve with the matching response. */
-  request(payload: { rid: string } & Record<string, any>): Promise<any> {
+  request(payload: { rid: string } & Record<string, any>, options: RequestOptions = {}): Promise<any> {
     if (!this.isConnected()) {
       return Promise.reject(new WebSocketError("WebSocket is not open. Message cannot be sent."));
     }
@@ -224,7 +231,7 @@ export class Highrise extends EventEmitter {
         reject(new WebSocketError(`Highrise request ${payload._type ?? ''} timed out after ${this.requestTimeout}ms`));
       }, this.requestTimeout);
       timer.unref?.();
-      this.pending.set(payload.rid, { resolve, reject, timer });
+      this.pending.set(payload.rid, { resolve, reject, timer, raw: !!options.raw });
 
       this.ws!.send(JSON.stringify(payload), (error?: Error) => {
         if (error) this.failRequest(payload.rid, error);
@@ -239,7 +246,7 @@ export class Highrise extends EventEmitter {
     if (data._type === eventResponse.Error) {
       entry.reject(new HighriseError(data.message ?? 'Highrise request failed'));
     } else {
-      entry.resolve(convertKeysToCamelCase(data));
+      entry.resolve(entry.raw ? data : convertKeysToCamelCase(data));
     }
   }
 

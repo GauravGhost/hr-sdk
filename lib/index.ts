@@ -37,7 +37,32 @@ import {
     ChatEvent,
     ReactionEvent,
     EmoteEvent,
-    VoiceEvent
+    VoiceEvent,
+
+    // Bot actions
+    VoiceStatus,
+    VoiceUserStatus,
+    IndicatorPayload,
+    ChangeBackpackPayload,
+
+    // Web API
+    SortOrder,
+    ListParams,
+    GetUsersParams,
+    GetRoomsParams,
+    GetPostsParams,
+    GetItemsParams,
+    GetGrabsParams,
+    UserResponse,
+    RoomResponse,
+    UsersResponse,
+    RoomsResponse,
+    PostsResponse,
+    ItemsResponse,
+    GrabsResponse,
+    ItemResponse,
+    Post,
+    Grab,
 } from "./types/types";
 
 export {
@@ -78,6 +103,29 @@ export {
     MessageEvent,
     RoomModeratedEvent,
     VoiceEvent,
+
+    VoiceStatus,
+    VoiceUserStatus,
+    IndicatorPayload,
+    ChangeBackpackPayload,
+
+    SortOrder,
+    ListParams,
+    GetUsersParams,
+    GetRoomsParams,
+    GetPostsParams,
+    GetItemsParams,
+    GetGrabsParams,
+    UserResponse,
+    RoomResponse,
+    UsersResponse,
+    RoomsResponse,
+    PostsResponse,
+    ItemsResponse,
+    GrabsResponse,
+    ItemResponse,
+    Post,
+    Grab,
 }
 
 export default HR;

@@ -119,7 +119,8 @@ export const whisperSchema: ValidationSchema<WhisperPayload> = {
 
 export const emoteSchema: ValidationSchema<EmotePayload> = {
     emoteId: option.required,
-    targetUserId: option.required
+    // Optional, as in the official SDK: without a target the bot emotes by itself.
+    targetUserId: option.optional
 }
 
 export const anchorSchema: ValidationSchema<AnchorHitPayload> = {
@@ -214,7 +215,7 @@ export const buyRoomBoostSchema: ValidationSchema<BuyRoomBoostPayload> = {
 export const channelSchema: ValidationSchema<ChannelPayload> = {
     message: option.required,
     onlyTo: option.optional,
-    tags: option.required
+    tags: option.optional
 }
 
 export const messageMediaSchema: ValidationSchema<MessageMediaPayload> = {

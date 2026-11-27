@@ -1,9 +1,12 @@
-import { PayloadError, WebSocketError } from "../../utils/error";
+import { HighriseError, PayloadError, WebSocketError } from "../../utils/error";
 import { Highrise } from "../highrise";
 import { convertKeysToCamelCase, convertKeysToSnakeCase, generateRid } from "../../utils/utils";
 import { eventRequest } from "../../utils/constant";
 import {
     AnchorHitPayload,
+    ChangeBackpackPayload,
+    IndicatorPayload,
+    EmitEvent,
     BuyItemPayload,
     BuyRoomBoostPayload,
     BuyVoiceTimePayload,
@@ -35,16 +38,34 @@ export interface RequestStrategy {
     createPayload(message: any): object;
 }
 
+/**
+ * Actions without a result (chat, emote, walk, ...). Like the official SDK, every request
+ * carries a rid and waits for its reply, so a failure belongs to the call that caused it.
+ *
+ * - Not connected / invalid payload: throws synchronously (unchanged).
+ * - Returns a Promise that resolves when Highrise accepts the request and rejects with its
+ *   error. `await` it to handle failures per call.
+ * - Calling without `await` stays safe: the promise is pre-handled, so it can never become
+ *   an unhandled rejection, and server errors are still emitted as an `Error` event.
+ */
 class RequestEventStrategy {
     constructor(private readonly hr: Highrise, private readonly strategy: RequestStrategy) { }
 
-    execute(incomingPayload: any) {
-        if (this.hr.ws && this.hr.ws.readyState === this.hr.ws.OPEN) {
-            const payload = this.strategy.createPayload(incomingPayload);
-            this.hr.ws.send(JSON.stringify(payload));
-        } else {
+    execute(incomingPayload: any): Promise<void> {
+        if (!this.hr.isConnected()) {
             throw new WebSocketError("WebSocket is not open. Message cannot be sent");
         }
+        const payload: any = this.strategy.createPayload(incomingPayload);
+        payload.rid = generateRid();
+        const result = this.hr.request(payload).then(() => undefined);
+        result.catch((error: Error) => {
+            // Rejections from the server are real failures. Timeouts and closed sockets are
+            // already reported through Disconnected/Reconnecting; don't repeat them as errors.
+            if (error instanceof HighriseError) {
+                this.hr.emit(EmitEvent.Error, error.message);
+            }
+        });
+        return result;
     }
 }
 
@@ -168,8 +189,9 @@ export class ChannelHandler implements RequestStrategy {
         const payload = {
             _type: eventRequest.ChannelRequest,
             message: data.message,
-            tags: data.tags,
-            only_to: data.onlyTo,
+            // JSON.stringify(new Set(...)) is "{}": send real lists.
+            tags: Array.from(data.tags ?? []),
+            only_to: data.onlyTo ? Array.from(data.onlyTo) : null,
             rid: null,
         }
         return payload;
@@ -232,6 +254,28 @@ export class GetBackpackHandler implements RequestStrategy {
             rid: generateRid(),
         }
         return payload;
+    }
+}
+
+export class IndicatorHandler implements RequestStrategy {
+    createPayload(data: IndicatorPayload): object {
+        return {
+            _type: eventRequest.IndicatorRequest,
+            icon: data.icon ?? null,
+            rid: null,
+        }
+    }
+}
+
+export class ChangeBackpackHandler implements RequestStrategy {
+    createPayload(data: ChangeBackpackPayload): object {
+        return {
+            _type: eventRequest.ChangeBackpackRequest,
+            user_id: data.userId,
+            // Item ids are data, not field names: send them untouched.
+            changes: { ...data.changes },
+            rid: generateRid(),
+        }
     }
 }
 

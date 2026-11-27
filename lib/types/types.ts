@@ -205,8 +205,9 @@ export interface ReactionPayload {
 
 export interface ChannelPayload {
     message: string,
-    tags: Set<string>
-    onlyTo: Set<string>
+    tags?: Set<string> | Array<string>
+    /** Limit delivery to these user ids. */
+    onlyTo?: Set<string> | Array<string> | null
 }
 
 export interface ModerateRoomPayload {
@@ -245,7 +246,24 @@ export interface GetBackpackResponse {
 
 export interface ChangeBackpackPayload {
     userId: string;
-    changes: Array<string>
+    /** Item id → amount to add (negative to remove), e.g. `{ "gold_bar_1": 2 }`. */
+    changes: Record<string, number>
+}
+
+export interface IndicatorPayload {
+    /** Icon shown over the bot; `null` clears it. */
+    icon: string | null;
+}
+
+export type VoiceUserStatus = "invited" | "voice" | "muted";
+
+export interface VoiceStatus {
+    /** Seconds until voice chat ends. */
+    secondsLeft: number;
+    /** Users with voice by default (owner, moderators). */
+    autoSpeakers: Array<string>;
+    /** User id → voice status. */
+    users: Record<string, VoiceUserStatus>;
 }
 
 export interface CheckVoiceChatPayload {
@@ -473,6 +491,54 @@ export interface RoomModeratedEvent {
 /**
  * ================== Web Api ==================
  */
+
+export type SortOrder = "asc" | "desc";
+
+/** Cursor pagination shared by every Web API list endpoint. */
+export interface ListParams {
+    startsAfter?: string;
+    endsBefore?: string;
+    sortOrder?: SortOrder;
+    /** 1-100, default 20. */
+    limit?: number;
+}
+
+export interface Paginated {
+    total: number;
+    firstId: string;
+    lastId: string;
+}
+
+export interface GetUsersParams extends ListParams { username?: string }
+export interface GetRoomsParams extends ListParams { roomName?: string; ownerId?: string }
+export interface GetPostsParams extends ListParams { authorId?: string }
+export interface GetGrabsParams extends ListParams { title?: string }
+export interface GetItemsParams extends ListParams {
+    /** Comma separated, e.g. `rare,epic,legendary,none`. */
+    rarity?: string;
+    itemName?: string;
+    category?: string;
+}
+
+/** Web API records are large and change often; the commonly used fields are typed, the rest kept. */
+export interface UserBasic { userId: string; username: string; [key: string]: any }
+export interface RoomBasic { roomId: string; dispName: string; ownerId?: string; [key: string]: any }
+export interface PostBasic { postId: string; authorId?: string; [key: string]: any }
+export interface ItemBasic { itemId: string; itemName?: string; category?: string; rarity?: string; [key: string]: any }
+export interface Grab { grabId: string; title?: string; [key: string]: any }
+export interface Post extends PostBasic { }
+export interface PublicItem extends ItemBasic { }
+
+export interface UsersResponse extends Paginated { users: Array<UserBasic> }
+export interface RoomsResponse extends Paginated { rooms: Array<RoomBasic> }
+export interface PostsResponse extends Paginated { posts: Array<PostBasic> }
+export interface ItemsResponse extends Paginated { items: Array<ItemBasic> }
+export interface GrabsResponse extends Paginated { grabs: Array<Grab> }
+export interface ItemResponse {
+    item: PublicItem;
+    relatedItems: any | null;
+    storefrontListings: any | null;
+}
 export interface RoomResponse {
     roomId: string;
     dispName: string;

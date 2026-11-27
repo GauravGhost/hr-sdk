@@ -1,11 +1,11 @@
-import { AnchorHitPayload, ChangeRoomPrevilegePayload, EmotePayload, Facing, FloorHitPayload, GetBackpackResponse, GetRoomPrivilegePayload, GetRoomPrivilegeResponse, GoldBars, ModerateRoomPayload, ModerationAction, ReactionPayload, TeleportPayload, TipUserPayload, UserWithPosition, MoveUserToRoomPayload, Wallet, WalletType, WhisperPayload, InviteSpeakerPayload, RemoveSpeakerPayload, GetUserOutfitPayload, GetUserOutfitResponse, GetConversationsPayload, GetConversationsResponse, SendMessagePayload, MessageType, SendBulkMessagePayload, GetMessagePayload, GetMessageResponse, Message, LeaveConversationPayload, Item, RoomPermission, BuyVoiceTimePayload, PaymentMethod, BuyVoiceTimeResponse, PaymentResult, BuyRoomBoostPayload, BuyRoomBoostResponse, BuyItemPayload, BuyItemResponse, ChannelPayload, SetOutfitPayload, GetInventoryPayload, GetInventoryResponse, MessageMediaPayload, MessageMediaResponse } from "../../types/types";
+import { AnchorHitPayload, ChangeRoomPrevilegePayload, EmotePayload, Facing, FloorHitPayload, GetBackpackResponse, GetRoomPrivilegePayload, GetRoomPrivilegeResponse, GoldBars, ModerateRoomPayload, ModerationAction, ReactionPayload, TeleportPayload, TipUserPayload, UserWithPosition, IndicatorPayload, ChangeBackpackPayload, VoiceStatus, MoveUserToRoomPayload, Wallet, WalletType, WhisperPayload, InviteSpeakerPayload, RemoveSpeakerPayload, GetUserOutfitPayload, GetUserOutfitResponse, GetConversationsPayload, GetConversationsResponse, SendMessagePayload, MessageType, SendBulkMessagePayload, GetMessagePayload, GetMessageResponse, Message, LeaveConversationPayload, Item, RoomPermission, BuyVoiceTimePayload, PaymentMethod, BuyVoiceTimeResponse, PaymentResult, BuyRoomBoostPayload, BuyRoomBoostResponse, BuyItemPayload, BuyItemResponse, ChannelPayload, SetOutfitPayload, GetInventoryPayload, GetInventoryResponse, MessageMediaPayload, MessageMediaResponse } from "../../types/types";
 import hrCache from "../../utils/cache";
 import { PayloadError, RequestError, ResponseError, WebSocketError } from "../../utils/error";
 import { EmitEvent } from "../../types/types";
 import {removeCustomKeys } from "../../utils/utils";
 import { anchorSchema, buyItemSchema, buyRoomBoostSchema, buyVoiceTimeSchema, changeRoomPrivilegesSchema, channelSchema, emoteSchema, floorHitSchema, getConversationSchema, getMessageSchema, getOutfitSchema, getRoomPrivilegeSchema, inviteSpeakerSchema, leaveConversationSchema, messageMediaSchema, moderationSchema, moveUserToRoomSchema, positionSchema, removeSpeakerSchema, roomPermissionSchema, sendBulkMessageSchema, sendMessageSchema, setOutfitSchema, teleportSchema, tipUserSchema, userSchema, validate, validateAndThrow, validateEnum, whisperSchema } from "../../utils/validation";
 import { Highrise } from "../highrise";
-import RequestEventStrategy, { AnchorHitHandler, BuyItemHandler, BuyRoomBoostHandler, BuyVoiceTimeHandler, ChangeRoomPrevilegeHandler, ChannelHandler, ChatHandler, EmoteHandler, FloorHitHandler, GetBackpackHandler, GetConversationsHandler, GetInventoryHandler, GetMessageHandler, GetRoomPrivilegeHandler, GetUserOutfitHandler, InviteSpeakerHandler, LeaveConversationHandler, MessageMediaHandler, ModerationHandler, MoveUserToRoomHandler, ReactionHandler, RemoveSpeakerHandler, RequestEventWithPromiseStrategy, RoomUsersHandler, SendBulkMessageHandler, SendMessageHandler, SetOutfitHandler, TeleportHandler, TipUserHandler, WalletHandler } from "./RequestEvent";
+import RequestEventStrategy, { IndicatorHandler, ChangeBackpackHandler, CheckVoiceChatHandler, AnchorHitHandler, BuyItemHandler, BuyRoomBoostHandler, BuyVoiceTimeHandler, ChangeRoomPrevilegeHandler, ChannelHandler, ChatHandler, EmoteHandler, FloorHitHandler, GetBackpackHandler, GetConversationsHandler, GetInventoryHandler, GetMessageHandler, GetRoomPrivilegeHandler, GetUserOutfitHandler, InviteSpeakerHandler, LeaveConversationHandler, MessageMediaHandler, ModerationHandler, MoveUserToRoomHandler, ReactionHandler, RemoveSpeakerHandler, RequestEventWithPromiseStrategy, RoomUsersHandler, SendBulkMessageHandler, SendMessageHandler, SetOutfitHandler, TeleportHandler, TipUserHandler, WalletHandler } from "./RequestEvent";
 
 
 
@@ -15,56 +15,59 @@ const MAX_BULK_RECIPIENTS = 100;
 class RequestEvent {
     constructor(private readonly hr: Highrise) {
     }
-    broadcastMessage(message: string): void {
+    broadcastMessage(message: string): Promise<void> {
         try {
             if (!message) {
                 throw new PayloadError("Invalid message payload");
             }
             const chatStrategy = new ChatHandler();
             const handler = new RequestEventStrategy(this.hr, chatStrategy);
-            handler.execute({ message: message });
+            return handler.execute({ message: message });
 
         } catch (error) {
             throw error;
         }
     };
 
-    whisper(data: WhisperPayload): void {
+    whisper(data: WhisperPayload): Promise<void> {
         try {
             // Validation Handling.
             validateAndThrow(validate(data, whisperSchema));
 
             const chatStrategy = new ChatHandler();
             const handler = new RequestEventStrategy(this.hr, chatStrategy);
-            handler.execute({ ...data, whisper: true });
+            return handler.execute({ ...data, whisper: true });
 
         } catch (error) {
             throw error;
         }
     };
 
-    emote(data: EmotePayload): void {
+    emote(data: EmotePayload): Promise<void> {
         try {
             // Validation Handling.
             validateAndThrow(validate(data, emoteSchema));
 
             const emoteStrategy = new EmoteHandler();
             const handler = new RequestEventStrategy(this.hr, emoteStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
         }
     };
 
-    sit({ entityId, anchorIx = 0 }: AnchorHitPayload): void {
+    sit({ entityId, anchorIx = 0 }: AnchorHitPayload): Promise<void> {
         try {
             // Validation Handling.
             validateAndThrow(validate({ entityId, anchorIx }, anchorSchema));
 
             const anchorHitStrategy = new AnchorHitHandler();
             const handler = new RequestEventStrategy(this.hr, anchorHitStrategy);
-            handler.execute({ entityId, anchorIx })
+            const result = handler.execute({ entityId, anchorIx });
+            // PlayerSit used to come from the reply to the bot's own sit; keep emitting it.
+            result.then(() => this.hr.emit(EmitEvent.PlayerSit, { entityId, anchorIx }), () => { });
+            return result;
 
         } catch (error) {
             throw error;
@@ -129,19 +132,19 @@ class RequestEvent {
      * @param {FloorHitPayload} data
      */
 
-    walk(data: FloorHitPayload): void {
+    walk(data: FloorHitPayload): Promise<void> {
         try {
             validateAndThrow(validate(data, floorHitSchema));
 
             const floorHitStrategy = new FloorHitHandler();
             const handler = new RequestEventStrategy(this.hr, floorHitStrategy);
-            handler.execute(data);
+            return handler.execute(data);
         } catch (error) {
             throw error;
         }
     };
 
-    teleport(data: TeleportPayload): void {
+    teleport(data: TeleportPayload): Promise<void> {
         try {
 
             // Validation Handling.
@@ -151,17 +154,17 @@ class RequestEvent {
 
             const teleportStrategy = new TeleportHandler();
             const handler = new RequestEventStrategy(this.hr, teleportStrategy);
-            handler.execute(data);
+            return handler.execute(data);
         } catch (error) {
             throw error;
         }
     };
 
-    reaction(data: ReactionPayload): void {
+    reaction(data: ReactionPayload): Promise<void> {
         try {
             const reactionStrategy = new ReactionHandler();
             const handler = new RequestEventStrategy(this.hr, reactionStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
@@ -217,7 +220,11 @@ class RequestEvent {
         }
     };
 
-    tipUser(data: TipUserPayload): void {
+    /**
+     * Resolves with the result (`success`, `insufficient_funds`, ...). Safe without `await`:
+     * failures are also emitted as an `Error` event.
+     */
+    tipUser(data: TipUserPayload): Promise<string> {
         try {
             // Validation Handling.
             validateAndThrow(validate(data, tipUserSchema));
@@ -229,21 +236,23 @@ class RequestEvent {
             // The request carries a rid, so its reply must be tracked: untracked replies are
             // dropped as stale. Failures surface as an Error event, as before.
             const handler = new RequestEventWithPromiseStrategy(this.hr, new TipUserHandler());
-            handler.execute(data).then(
-                (response: any) => {
-                    if (response?.result && response.result !== 'success') {
-                        this.hr.emit(EmitEvent.Error, `Tip to ${data.userId} failed: ${response.result}`);
+            const result: Promise<string> = handler.execute(data).then((response: any) => response?.result);
+            result.then(
+                (outcome) => {
+                    if (outcome && outcome !== 'success') {
+                        this.hr.emit(EmitEvent.Error, `Tip to ${data.userId} failed: ${outcome}`);
                     }
                 },
                 (error: Error) => this.hr.emit(EmitEvent.Error, error.message),
             );
+            return result;
 
         } catch (error) {
             throw error;
         }
     };
 
-    modAction(data: ModerateRoomPayload) {
+    modAction(data: ModerateRoomPayload): Promise<void> {
         try {
             // Validation Handling.
             validateAndThrow(validate(data, moderationSchema));
@@ -251,7 +260,7 @@ class RequestEvent {
 
             const modStrategy = new ModerationHandler();
             const handler = new RequestEventStrategy(this.hr, modStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
@@ -272,27 +281,27 @@ class RequestEvent {
         }
     };
 
-    changeRoomPrivilege(data: ChangeRoomPrevilegePayload): void {
+    changeRoomPrivilege(data: ChangeRoomPrevilegePayload): Promise<void> {
         try {
             validateAndThrow(validate(data, changeRoomPrivilegesSchema));
             validateAndThrow(validate(data.permission, roomPermissionSchema));
 
             const changeRoomPrivilegeStrategy = new ChangeRoomPrevilegeHandler();
             const handler = new RequestEventStrategy(this.hr, changeRoomPrivilegeStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
         }
     };
 
-    moveUserToRoom(data: MoveUserToRoomPayload): void {
+    moveUserToRoom(data: MoveUserToRoomPayload): Promise<void> {
         try {
             validateAndThrow(validate(data, moveUserToRoomSchema));
 
             const moveUserToRoomStrategy = new MoveUserToRoomHandler();
             const handler = new RequestEventStrategy(this.hr, moveUserToRoomStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
@@ -305,9 +314,9 @@ class RequestEvent {
                 throw new PayloadError("userId is required");
             }
 
-            const backpackStrategy = new GetBackpackHandler();
-            const handler = new RequestEventWithPromiseStrategy(this.hr, backpackStrategy);
-            const response: GetBackpackResponse = await handler.execute(data);
+            // Keys are item ids (e.g. gold_bar_1): camelCasing them corrupted the ids.
+            const payload: any = new GetBackpackHandler().createPayload(data);
+            const response: GetBackpackResponse = await this.hr.request(payload, { raw: true });
             return response.backpack;
 
         } catch (error) {
@@ -315,26 +324,26 @@ class RequestEvent {
         }
     };
 
-    inviteSpeaker(data: InviteSpeakerPayload): void {
+    inviteSpeaker(data: InviteSpeakerPayload): Promise<void> {
         try {
             validateAndThrow(validate(data, inviteSpeakerSchema));
 
             const inviteSpeakerStrategy = new InviteSpeakerHandler();
             const handler = new RequestEventStrategy(this.hr, inviteSpeakerStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
         }
     };
 
-    removeSpeaker(data: RemoveSpeakerPayload): void {
+    removeSpeaker(data: RemoveSpeakerPayload): Promise<void> {
         try {
             validateAndThrow(validate(data, removeSpeakerSchema));
 
             const removeSpeakerStrategy = new RemoveSpeakerHandler();
             const handler = new RequestEventStrategy(this.hr, removeSpeakerStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
@@ -355,13 +364,13 @@ class RequestEvent {
         }
     };
 
-    setOutfit(data: SetOutfitPayload): void {
+    setOutfit(data: SetOutfitPayload): Promise<void> {
         try {
             validateAndThrow(validate(data, setOutfitSchema))
 
             const setOutfitStrategy = new SetOutfitHandler();
             const handler = new RequestEventStrategy(this.hr, setOutfitStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
@@ -383,7 +392,7 @@ class RequestEvent {
         }
     };
 
-    sendMessageToUser(data: SendMessagePayload): void {
+    sendMessageToUser(data: SendMessagePayload): Promise<void> {
         try {
             validateAndThrow(validate(data, sendMessageSchema));
             validateAndThrow(validateEnum(data.type, MessageType));
@@ -393,14 +402,14 @@ class RequestEvent {
 
             const sendMessageStrategy = new SendMessageHandler();
             const handler = new RequestEventStrategy(this.hr, sendMessageStrategy)
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
         }
     };
 
-    sendBulkMessageToUser = ((data: SendBulkMessagePayload): void => {
+    sendBulkMessageToUser = ((data: SendBulkMessagePayload): Promise<void> => {
         try {
             validateAndThrow(validate(data, sendBulkMessageSchema));
             validateAndThrow(validateEnum(data.type, MessageType));
@@ -413,7 +422,7 @@ class RequestEvent {
 
             const sendBulkMessageStrategy = new SendBulkMessageHandler();
             const handler = new RequestEventStrategy(this.hr, sendBulkMessageStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
@@ -434,13 +443,13 @@ class RequestEvent {
         }
     });
 
-    leaveConversation = ((data: LeaveConversationPayload): void => {
+    leaveConversation = ((data: LeaveConversationPayload): Promise<void> => {
         try {
             validateAndThrow(validate(data, leaveConversationSchema));
 
             const leaveConversationStrategy = new LeaveConversationHandler();
             const handler = new RequestEventStrategy(this.hr, leaveConversationStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
@@ -491,13 +500,13 @@ class RequestEvent {
         }
     });
 
-    channel = ((data: ChannelPayload): void => {
+    channel = ((data: ChannelPayload): Promise<void> => {
         try {
             validateAndThrow(validate(data, channelSchema));
 
             const channelStrategy = new ChannelHandler();
             const handler = new RequestEventStrategy(this.hr, channelStrategy);
-            handler.execute(data);
+            return handler.execute(data);
 
         } catch (error) {
             throw error;
@@ -515,6 +524,47 @@ class RequestEvent {
             throw error;
         }
     })
+
+    /** Show an icon over the bot (`null` clears it). */
+    setIndicator = ((data: IndicatorPayload): Promise<void> => {
+        if (!data || (data.icon !== null && typeof data.icon !== 'string')) {
+            throw new PayloadError("icon must be a string or null");
+        }
+        return new RequestEventStrategy(this.hr, new IndicatorHandler()).execute(data);
+    })
+
+    /** Add (positive) or remove (negative) items in a user's backpack. */
+    changeBackpack = (async (data: ChangeBackpackPayload): Promise<void> => {
+        if (!data?.userId) throw new PayloadError("userId is required");
+        const entries = Object.entries(data.changes ?? {});
+        if (entries.length === 0 || entries.some(([, amount]) => !Number.isInteger(amount))) {
+            throw new PayloadError("changes must map item ids to integer amounts");
+        }
+        const payload: any = new ChangeBackpackHandler().createPayload(data);
+        await this.hr.request(payload, { raw: true });
+    })
+
+    /** Voice chat status: time left, default speakers, and each user's voice state. */
+    getVoiceStatus = (async (): Promise<VoiceStatus> => {
+        const payload: any = new CheckVoiceChatHandler().createPayload({});
+        // `users` is keyed by user id: keep the keys as sent.
+        const response = await this.hr.request(payload, { raw: true });
+        return {
+            secondsLeft: response.seconds_left,
+            autoSpeakers: response.auto_speakers ?? [],
+            users: response.users ?? {},
+        };
+    })
+
+    /** The bot's own outfit. */
+    getMyOutfit = (async (): Promise<Array<Item>> => {
+        const botUserId = this.hr.session?.botUserId;
+        if (!botUserId) throw new RequestError("Not connected yet: the bot's user id is unknown");
+        return this.getOutfitasync({ userId: botUserId });
+    })
+
+    /** Alias with the corrected name; `getOutfitasync` is kept for compatibility. */
+    getOutfit = ((data: GetUserOutfitPayload): Promise<Array<Item>> => this.getOutfitasync(data))
 
     uploadMedia = (async (data: MessageMediaPayload): Promise<MessageMediaResponse> => {
         try {
