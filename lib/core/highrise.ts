@@ -26,6 +26,10 @@ export interface SessionInfo {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const CLOSE_TIMEOUT_MS = 3_000;
 const KEEPALIVE_MS = 14_000;
+/** No frame (not even a KeepaliveResponse) for this long means the link is dead. */
+const READ_TIMEOUT_MS = 35_000;
+const MAX_RETRY_DELAY_MS = 60_000;
+const CHANGE_ROOM_TIMEOUT_MS = 30_000;
 
 export class Highrise extends EventEmitter {
 
@@ -43,6 +47,9 @@ export class Highrise extends EventEmitter {
   private closedByUser = false;
   public action: RequestEvent
   private isChangingRoom: boolean = false;
+  /** Bumped by close(): lets an in-flight changeRoom() notice it was cancelled. */
+  private lifecycle = 0;
+  private lastFrameAt = 0;
   private readonly responseEventFactory: ResponseEventFactory
 
   constructor(private token?: string, private roomId?: string, public options?: Options) {
@@ -68,6 +75,12 @@ export class Highrise extends EventEmitter {
         this.reconnect();
       }
     });
+
+    // Only a real session (not a socket that opens and is refused at once) resets the
+    // backoff; resetting on 'open' let an open→error→close loop retry forever.
+    this.on(EmitEvent.Ready, () => {
+      this.retryAttempts = 0;
+    });
   }
 
   /** Whether the socket is open (messages can be sent). */
@@ -89,7 +102,13 @@ export class Highrise extends EventEmitter {
     this.token = token || this.token;
     this.roomId = roomId || this.roomId;
     this.closedByUser = false;
+    // An explicit connect() gets a fresh retry budget (after ReconnectFailed it used to
+    // get a single attempt and give up immediately).
+    this.retryAttempts = 0;
+    this.openSocket(cb);
+  }
 
+  private openSocket(cb?: () => void) {
     // Never leave a previous socket alive next to the new one.
     this.dropSocket();
     this.clearReconnectTimer();
@@ -113,19 +132,23 @@ export class Highrise extends EventEmitter {
   private addEventListeners(ws: WebSocket, cb?: () => void) {
     ws.addEventListener('open', () => {
       if (ws !== this.ws) return;
-      if (typeof cb == 'function') cb();
+      this.lastFrameAt = Date.now();
+      if (typeof cb == 'function') {
+        try { cb(); } catch (error) { console.error('Highrise connect callback failed', error); }
+      }
       this.#sendKeepalive();
 
       if (this.keepaliveInterval) {
         clearInterval(this.keepaliveInterval);
       }
 
-      this.keepaliveInterval = setInterval(() => this.#sendKeepalive(), KEEPALIVE_MS);
-      this.retryAttempts = 0;
+      this.keepaliveInterval = setInterval(() => this.#tick(ws), KEEPALIVE_MS);
       this.clearReconnectTimer();
     });
     ws.addEventListener('message', (message: any) => {
-      if (ws === this.ws) this.handleMessage(message);
+      if (ws !== this.ws) return;
+      this.lastFrameAt = Date.now();
+      this.handleMessage(message);
     });
     // 'close' always follows 'error', so reconnecting happens only here (doing it on
     // both opened two sockets for one drop).
@@ -137,6 +160,18 @@ export class Highrise extends EventEmitter {
     });
   }
 
+  /** Keepalive plus a read timeout: a half-open TCP link never fires 'close' by itself. */
+  #tick(ws: WebSocket) {
+    if (ws !== this.ws) return;
+    if (Date.now() - this.lastFrameAt > READ_TIMEOUT_MS) {
+      console.warn(`No data from Highrise for ${READ_TIMEOUT_MS / 1000}s, reconnecting...`);
+      // terminate() fires 'close' → handleClose() → reconnect().
+      try { ws.terminate(); } catch { /* ignore */ }
+      return;
+    }
+    this.#sendKeepalive();
+  }
+
   handleMessage(message: MessageEvent<any>) {
     let data: any;
     try {
@@ -145,14 +180,23 @@ export class Highrise extends EventEmitter {
       console.warn('Ignoring malformed Highrise message');
       return;
     }
-    if (data._type === 'KeepaliveResponse') {
+    if (!data || typeof data !== 'object' || data._type === 'KeepaliveResponse') {
       return;
     }
 
     // A response to one of our requests: settle it, don't broadcast it as an event.
-    if (data.rid && this.pending.has(data.rid)) {
-      this.settleRequest(data);
+    if (data.rid) {
+      if (this.pending.has(data.rid)) {
+        this.settleRequest(data);
+      }
+      // Otherwise a late reply to a request that already timed out: dropping it keeps a
+      // stale Error from surfacing as a fresh global error (and failing changeRoom()).
       return;
+    }
+
+    // Server refused the session for good (bad token, bot removed, ...): don't hammer it.
+    if (data._type === eventResponse.Error && data.do_not_reconnect) {
+      this.stopPermanently(data.message ?? 'Highrise asked not to reconnect');
     }
 
     const handler = this.responseEventFactory.getHandler(data._type);
@@ -237,16 +281,26 @@ export class Highrise extends EventEmitter {
       return;
     }
 
-    const delay = this.retryDelay * Math.pow(2, this.retryAttempts); // Exponential backoff
+    // Exponential backoff, capped (a large maxRetries overflowed setTimeout, which then fired at once).
+    const delay = Math.min(this.retryDelay * Math.pow(2, this.retryAttempts), MAX_RETRY_DELAY_MS);
     console.log(`Reconnecting in ${delay / 1000} seconds...`);
     this.retryAttempts++;
     this.emit(EmitEvent.Reconnecting, { attempt: this.retryAttempts, delay });
 
     this.reconnectTimeout = setTimeout(() => {
       this.reconnectTimeout = null;
+      if (this.closedByUser) return;
       console.log("Attempting to reconnect...");
-      this.connect(this.token!, this.roomId!);
+      this.openSocket();
     }, delay);
+  }
+
+  /** Server said do_not_reconnect: close and stay closed until connect() is called. */
+  private stopPermanently(reason: string) {
+    console.error(`Highrise closed the session: ${reason}. Not reconnecting.`);
+    this.closedByUser = true;
+    this.clearReconnectTimer();
+    void this.cleanupConnection().then(() => this.emit(EmitEvent.Stopped, { reason }));
   }
 
   async changeRoom(token: string, newRoomId: string): Promise<void> {
@@ -254,25 +308,48 @@ export class Highrise extends EventEmitter {
       throw new Error('Room change already in progress');
     }
     this.isChangingRoom = true;
+    const generation = this.lifecycle;
     try {
       const oldRoomId = this.roomId;
 
       await this.cleanupConnection();
       // Wait before establishing new connection
       await new Promise(resolve => setTimeout(resolve, 1000));
+      // close() during the wait must win; connect() would otherwise revive the bot.
+      if (generation !== this.lifecycle) {
+        throw new HighriseError('Room change cancelled by close()');
+      }
 
+      // Settle on the first of: Ready, an error, giving up, or a timeout. It used to
+      // wait only for Ready/Error, so a plain socket failure hung it forever and left
+      // isChangingRoom stuck, blocking every later room change.
       await new Promise<void>((resolve, reject) => {
-        const errorHandler = (error: any) => {
-          this.removeListener(EmitEvent.Ready, readyHandler);
-          reject(error instanceof Error ? error : new HighriseError(String(error)));
+        const cleanup = () => {
+          clearTimeout(timer);
+          this.removeListener(EmitEvent.Ready, onReady);
+          this.removeListener(eventResponse.Error, onError);
+          this.removeListener(EmitEvent.ReconnectFailed, onGaveUp);
+          this.removeListener(EmitEvent.Stopped, onGaveUp);
+          this.removeListener('closed', onClosed);
         };
-        const readyHandler = () => {
-          this.removeListener(eventResponse.Error, errorHandler);
+        const fail = (error: Error) => { cleanup(); reject(error); };
+        const onReady = () => {
+          cleanup();
           this.emit('roomChanged', { oldRoomId, newRoomId });
           resolve();
         };
-        this.once(eventResponse.Error, errorHandler);
-        this.once(EmitEvent.Ready, readyHandler);
+        const onError = (error: any) => fail(error instanceof Error ? error : new HighriseError(String(error)));
+        const onGaveUp = () => fail(new HighriseError(`Could not connect to room ${newRoomId}`));
+        const onClosed = () => fail(new HighriseError('Room change cancelled by close()'));
+        const timer = setTimeout(
+          () => fail(new HighriseError(`Room change to ${newRoomId} timed out after ${CHANGE_ROOM_TIMEOUT_MS}ms`)),
+          CHANGE_ROOM_TIMEOUT_MS,
+        );
+        this.once(EmitEvent.Ready, onReady);
+        this.once(eventResponse.Error, onError);
+        this.once(EmitEvent.ReconnectFailed, onGaveUp);
+        this.once(EmitEvent.Stopped, onGaveUp);
+        this.once('closed', onClosed);
         this.connect(token, newRoomId);
       });
     } finally {
@@ -344,6 +421,7 @@ export class Highrise extends EventEmitter {
 
   async close(): Promise<void> {
     this.closedByUser = true;
+    this.lifecycle++;
     await this.cleanupConnection();
     this.emit('closed');
   }

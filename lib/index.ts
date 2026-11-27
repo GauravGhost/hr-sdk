@@ -36,7 +36,8 @@ import {
     RoomModeratedEvent,
     ChatEvent,
     ReactionEvent,
-    EmoteEvent
+    EmoteEvent,
+    VoiceEvent
 } from "./types/types";
 
 export {
@@ -76,6 +77,7 @@ export {
     PlayerMovedEvent,
     MessageEvent,
     RoomModeratedEvent,
+    VoiceEvent,
 }
 
 export default HR;

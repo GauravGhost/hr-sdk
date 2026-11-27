@@ -29,6 +29,7 @@ export const eventRequest = {
     ReactionRequest: "ReactionRequest",
     RemoveSpeakerRequest: "RemoveSpeakerRequest",
     SendMessageRequest: "SendMessageRequest",
+    SendBulkMessageRequest: "SendBulkMessageRequest",
     SetOutfitRequest: "SetOutfitRequest",
     TeleportRequest: "TeleportRequest",
     TipUserRequest: "TipUserRequest",

@@ -114,7 +114,7 @@ export class FloorHitHandler implements RequestStrategy {
     createPayload(data: FloorHitPayload): object {
         const payload = {
             _type: eventRequest.FloorHitRequest,
-            destination: { x: data.x, y: data.y, z: data.z, faing: data.facing },
+            destination: { x: data.x, y: data.y, z: data.z, facing: data.facing ?? 'FrontRight' },
             rid: null,
         }
         return payload;
@@ -205,7 +205,7 @@ export class ChangeRoomPrevilegeHandler implements RequestStrategy {
         const payload = {
             _type: eventRequest.ChangeRoomPrivilegeRequest,
             user_id: data.userId,
-            permission: data.permission,
+            permissions: data.permission,
             rid: null,
         }
         return payload;
@@ -302,6 +302,7 @@ export class SendMessageHandler implements RequestStrategy {
             type: data.type,
             room_id: data.roomId,
             world_id: data.worldId,
+            media_id: data.mediaId,
             rid: null,
         }
         return payload;
@@ -314,7 +315,7 @@ export class SendBulkMessageHandler implements RequestStrategy {
             throw new PayloadError("One of [roomId, worldId] is required!")
         }
         const payload = {
-            _type: eventRequest.SendMessageRequest,
+            _type: eventRequest.SendBulkMessageRequest,
             user_ids: data.userIds,
             content: data.content,
             type: data.type,
@@ -362,11 +363,10 @@ export class BuyVoiceTimeHandler implements RequestStrategy {
 
 export class BuyRoomBoostHandler implements RequestStrategy {
     createPayload(data: BuyRoomBoostPayload): object {
-        data.amount = data.amount ? data.amount : 1;
         const payload = {
             _type: eventRequest.BuyRoomBoostRequest,
             payment_method: data.paymentMethod,
-            amount: data.amount,
+            amount: data.amount || 1,
             rid: generateRid(),
         }
         return payload;

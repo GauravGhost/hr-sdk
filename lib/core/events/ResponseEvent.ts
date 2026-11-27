@@ -21,7 +21,11 @@ export class ResponseEventFactory {
             [eventResponse.UserLeftEvent]: new PlayerLeftHandler(emitter),
             [eventResponse.UserMovedEvent]: new PlayerMovementHandler(emitter),
             [eventResponse.AnchorHitResponse]: new AnchorHitResponseHandler(emitter),
-            [eventResponse.ModerateRoomResponse]: new RoomModeraterHander(emitter),
+            // Room moderation is broadcast as RoomModeratedEvent. ModerateRoomResponse is only
+            // the (empty) ack to our own request and used to be emitted as a bogus Moderate event.
+            [eventResponse.RoomModeratedEvent]: new RoomModeraterHander(emitter),
+            [eventResponse.EmoteEvent]: new SimpleEventHandler(emitter, EmitEvent.Emote),
+            [eventResponse.VoiceEvent]: new SimpleEventHandler(emitter, EmitEvent.Voice),
             [eventResponse.TipReactionEvent]: new TipReactionHandler(emitter),
             [eventResponse.ChannelEvent]: new ChannelHandler(emitter),
             [eventResponse.MessageEvent]: new MessageHandler(emitter),
@@ -82,6 +86,17 @@ export class SessionMetadataHandler implements IMessageHandler {
     }
 }
 
+/** Normalise keys and re-emit under `event`. */
+class SimpleEventHandler implements IMessageHandler {
+    constructor(private readonly emitter: EventEmitter, private readonly event: EmitEvent) { }
+
+    handle(data: any): void {
+        data = removeCustomKeys(data);
+        data = convertKeysToCamelCase(data);
+        this.emitter.emit(this.event, data);
+    }
+}
+
 export class AnchorHitResponseHandler implements IMessageHandler {
     private readonly emitter: EventEmitter;
     constructor(emitter: EventEmitter) {
@@ -104,6 +119,10 @@ export class ChatEventHandler implements IMessageHandler {
     handle(data: ChatEvent): void {
         data = removeCustomKeys(data);
         data = convertKeysToCamelCase(data);
+        // The server echoes the bot's own messages back. Like the official SDK, drop them so
+        // a bot can never trigger itself (e.g. a reply that contains a command).
+        const botUserId = (this.emitter as any).session?.botUserId;
+        if (botUserId && data.user?.id === botUserId) return;
         this.emitter.emit(EmitEvent.Chat, data);
     }
 }

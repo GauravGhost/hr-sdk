@@ -8,6 +8,9 @@ import RequestEventStrategy, { AnchorHitHandler, BuyItemHandler, BuyRoomBoostHan
 
 
 
+/** Server limit for SendBulkMessageRequest. */
+const MAX_BULK_RECIPIENTS = 100;
+
 class RequestEvent {
     constructor(private readonly hr: Highrise) {
     }
@@ -372,6 +375,9 @@ class RequestEvent {
         try {
             validateAndThrow(validate(data, sendMessageSchema));
             validateAndThrow(validateEnum(data.type, MessageType));
+            if (data.type === MessageType.media && !data.mediaId) {
+                throw new PayloadError("mediaId is required for media messages");
+            }
 
             const sendMessageStrategy = new SendMessageHandler();
             const handler = new RequestEventStrategy(this.hr, sendMessageStrategy)
@@ -386,6 +392,12 @@ class RequestEvent {
         try {
             validateAndThrow(validate(data, sendBulkMessageSchema));
             validateAndThrow(validateEnum(data.type, MessageType));
+            if (data.type === MessageType.media) {
+                throw new PayloadError("Bulk messages support only text and invite");
+            }
+            if (!Array.isArray(data.userIds) || data.userIds.length === 0 || data.userIds.length > MAX_BULK_RECIPIENTS) {
+                throw new PayloadError(`userIds must contain 1-${MAX_BULK_RECIPIENTS} users`);
+            }
 
             const sendBulkMessageStrategy = new SendBulkMessageHandler();
             const handler = new RequestEventStrategy(this.hr, sendBulkMessageStrategy);

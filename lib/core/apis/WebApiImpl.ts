@@ -7,7 +7,7 @@ const webApi = new WebApi();
 
 export const webApiImpl = {
     getUserById(userId: string): Promise<UserResponse> {
-        const endpoint = `/users/${userId}`;
+        const endpoint = `/users/${encodeURIComponent(userId)}`;
         return webApi.get(endpoint)
             .then((response: AxiosResponse) => convertKeysToCamelCase(response.data.user))
             .catch((error) => {
@@ -20,8 +20,12 @@ export const webApiImpl = {
         const queryParams = { username };
         return webApi.get(endpoint, queryParams)
             .then((response: AxiosResponse) => {
-                const user = response.data.users[0];
-                if (!user && user.username !== username) {
+                // The search can return a different (similar) user, or none: `!user && ...`
+                // crashed on an empty result and accepted any non-matching first hit.
+                const users: any[] = response.data?.users ?? [];
+                const wanted = username.toLowerCase();
+                const user = users.find((u) => u?.username?.toLowerCase() === wanted);
+                if (!user) {
                     throw new Error("User not found");
                 }
                 return this.getUserById(user.user_id)
@@ -33,7 +37,7 @@ export const webApiImpl = {
     },
 
     getRoomById(roomId: string): Promise<RoomResponse> {
-        const endpoint = `/rooms/${roomId}`;
+        const endpoint = `/rooms/${encodeURIComponent(roomId)}`;
         return webApi.get(endpoint)
             .then((response: AxiosResponse) => {
                 const roomData = response.data.room;

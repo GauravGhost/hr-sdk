@@ -181,7 +181,8 @@ export const sendMessageSchema: ValidationSchema<SendMessagePayload> = {
     conversationId: option.required,
     roomId: option.optional,
     type: option.required,
-    worldId: option.optional
+    worldId: option.optional,
+    mediaId: option.optional
 }
 
 export const sendBulkMessageSchema: ValidationSchema<SendBulkMessagePayload> = {

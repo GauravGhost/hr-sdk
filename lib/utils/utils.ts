@@ -1,7 +1,15 @@
+import { randomBytes } from 'crypto';
+
+let ridCounter = 0;
+
+/** Unique per process: a counter prevents collisions, the random part avoids reuse across restarts. */
 export function generateRid(): string {
-  return Math.random().toString(36).substring(2, 15) +
-    Math.random().toString(36).substring(2, 15);
+  ridCounter = (ridCounter + 1) % Number.MAX_SAFE_INTEGER;
+  return `${randomBytes(6).toString('hex')}${ridCounter.toString(36)}`;
 }
+
+/** Keys that would change an object's prototype when assigned. Server data never needs them. */
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function toCamelCase(str: string): string {
   return str.replace(/([-_][a-z])/g, (group) => group.toUpperCase().replace('-', '').replace('_', ''));
@@ -36,6 +44,7 @@ export function convertKeysToCamelCase(obj: any): any {
     return obj.map(v => convertKeysToCamelCase(v));
   } else if (obj !== null && typeof obj === 'object') {
     return Object.keys(obj).reduce((acc, key) => {
+      if (UNSAFE_KEYS.has(key)) return acc;
       const newKey = toCamelCase(key);
       acc[newKey] = convertKeysToCamelCase(obj[key]);
       return acc;
@@ -55,6 +64,7 @@ export function convertKeysToSnakeCase(obj: any): any {
     return obj.map(v => convertKeysToSnakeCase(v));
   } else if (obj !== null && typeof obj === 'object') {
     return Object.keys(obj).reduce((acc, key) => {
+      if (UNSAFE_KEYS.has(key)) return acc;
       const newKey = toSnakeCase(key);
       acc[newKey] = convertKeysToSnakeCase(obj[key]);
       return acc;

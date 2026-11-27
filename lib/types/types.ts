@@ -22,7 +22,16 @@ export enum EmitEvent {
     /** A reconnect is scheduled: `{ attempt, delay }`. */
     Reconnecting = "Reconnecting",
     /** All automatic reconnect attempts failed; call connect() to try again. */
-    ReconnectFailed = "ReconnectFailed"
+    ReconnectFailed = "ReconnectFailed",
+    /** A user performed an emote in the room. */
+    Emote = "Emote",
+    /** Voice chat status changed in the room. */
+    Voice = "Voice",
+    /**
+     * The server refused the session and asked not to reconnect (`do_not_reconnect`),
+     * e.g. an invalid token. `{ reason }`. The SDK will not retry by itself.
+     */
+    Stopped = "Stopped"
 }
 
 export enum Reaction {
@@ -78,7 +87,9 @@ export enum PaymentResult {
 
 export enum MessageType {
     text = "text",
-    invite = "invite"
+    invite = "invite",
+    /** Direct messages only (sendMessageToUser), with `mediaId` from uploadMedia(). */
+    media = "media"
 }
 export type UserWithPosition = [User, Position | AnchorPosition];
 
@@ -288,6 +299,8 @@ interface MessagePayload {
 
 export interface SendMessagePayload extends MessagePayload {
     conversationId: string;
+    /** Required when `type` is `media` (id returned by uploadMedia()). */
+    mediaId?: string;
 }
 
 export interface SendBulkMessagePayload extends MessagePayload {
@@ -396,7 +409,7 @@ export interface ChatEvent {
     whisper: boolean
 }
 export interface EmoteEvent {
-    userId: string;
+    user: User;
     emoteId: string;
     receiver: User | null;
 }
@@ -438,10 +451,11 @@ export interface PlayerMovedEvent {
 
 
 // }
-// export interface VoiceEvent {
-//     users: Array<User>
-//     secondsLeft: number
-// }
+export interface VoiceEvent {
+    /** Users with voice privileges and their current status. */
+    users: Array<[User, "voice" | "muted"]>
+    secondsLeft: number
+}
 
 export interface MessageEvent {
     userId: string;
