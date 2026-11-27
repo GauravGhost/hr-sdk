@@ -64,12 +64,21 @@ export class SessionMetadataHandler implements IMessageHandler {
     handle(data: SessionMetadataEvent): void {
         data = removeCustomKeys(data);
         data = convertKeysToCamelCase(data);
-        this.emitter.emit(EmitEvent.Ready, data);
 
-        // Save Important detail to the local cache.
+        // Identity belongs to this client: several bots (rooms) can run in one process,
+        // so it must never live only in the process-wide cache.
+        (this.emitter as any).session = {
+            botUserId: data.userId,
+            ownerId: data.roomInfo.ownerId,
+            roomName: data.roomInfo.roomName,
+            connectionId: data.connectionId,
+        };
+        // Kept for backwards compatibility (last connected client wins).
         this.cache.set(cacheKeys.ownerId, data.roomInfo.ownerId);
         this.cache.set(cacheKeys.botUserId, data.userId);
         this.cache.set(cacheKeys.roomName, data.roomInfo.roomName);
+
+        this.emitter.emit(EmitEvent.Ready, data);
     }
 }
 

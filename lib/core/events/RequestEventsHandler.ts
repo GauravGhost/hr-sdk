@@ -170,7 +170,9 @@ class RequestEvent {
             const handler = new RequestEventWithPromiseStrategy(this.hr, userStrategy);
             const response = await handler.execute({});
             let users: Array<UserWithPosition> = response.content;
-            users = users.filter(user => user[0].id !== hrCache.get('botUserId'));
+            // This client's own bot, not whichever bot in the process connected last.
+            const botUserId = this.hr.session?.botUserId ?? hrCache.get('botUserId');
+            users = users.filter(user => user[0].id !== botUserId);
             return users;
         } catch (error) {
             throw error;

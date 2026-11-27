@@ -1,4 +1,5 @@
 import HR from './core/Client'
+import type { SessionInfo } from './core/highrise'
 
 import { webApiImpl as webApi } from './core/apis/WebApiImpl';
 
@@ -40,6 +41,7 @@ import {
 
 export {
     HR,
+    SessionInfo,
     webApi,
     // Enums with value
     Event,

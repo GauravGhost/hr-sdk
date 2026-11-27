@@ -1,6 +1,8 @@
 export type Options = {
     maxRetries?: number;
     retryDelay?: number;
+    /** How long a request waiting for a response (getRoomUsers, getMessage...) may take. Default 15000ms. */
+    requestTimeout?: number;
 }
 export enum EmitEvent {
     Ready = 'Ready',
@@ -14,7 +16,13 @@ export enum EmitEvent {
     Message = "Message",
     Tip = "Tip",
     Channel = "Channel",
-    Reaction = "Reaction"
+    Reaction = "Reaction",
+    /** The socket closed (the SDK reconnects by itself unless close() was called). */
+    Disconnected = "Disconnected",
+    /** A reconnect is scheduled: `{ attempt, delay }`. */
+    Reconnecting = "Reconnecting",
+    /** All automatic reconnect attempts failed; call connect() to try again. */
+    ReconnectFailed = "ReconnectFailed"
 }
 
 export enum Reaction {
