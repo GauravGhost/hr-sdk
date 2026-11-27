@@ -1,6 +1,7 @@
 export const constant = {
     WEB_API_ENDPOINT: "https://webapi.highrise.game",
-    WS_ENDPOINT: "wss://highrise.game/web/webapi"
+    // Official bot endpoint (same as highrise-bot-sdk). No ?events= query = all events.
+    WS_ENDPOINT: "wss://highrise.game/web/botapi"
 }
 export const eventRequest = {
     AnchorHitRequest: "AnchorHitRequest",
