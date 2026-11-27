@@ -1,6 +1,7 @@
 import { AnchorHitPayload, ChangeRoomPrevilegePayload, EmotePayload, Facing, FloorHitPayload, GetBackpackResponse, GetRoomPrivilegePayload, GetRoomPrivilegeResponse, GoldBars, ModerateRoomPayload, ModerationAction, ReactionPayload, TeleportPayload, TipUserPayload, UserWithPosition, MoveUserToRoomPayload, Wallet, WalletType, WhisperPayload, InviteSpeakerPayload, RemoveSpeakerPayload, GetUserOutfitPayload, GetUserOutfitResponse, GetConversationsPayload, GetConversationsResponse, SendMessagePayload, MessageType, SendBulkMessagePayload, GetMessagePayload, GetMessageResponse, Message, LeaveConversationPayload, Item, RoomPermission, BuyVoiceTimePayload, PaymentMethod, BuyVoiceTimeResponse, PaymentResult, BuyRoomBoostPayload, BuyRoomBoostResponse, BuyItemPayload, BuyItemResponse, ChannelPayload, SetOutfitPayload, GetInventoryPayload, GetInventoryResponse, MessageMediaPayload, MessageMediaResponse } from "../../types/types";
 import hrCache from "../../utils/cache";
-import { PayloadError, RequestError, ResponseError } from "../../utils/error";
+import { PayloadError, RequestError, ResponseError, WebSocketError } from "../../utils/error";
+import { EmitEvent } from "../../types/types";
 import {removeCustomKeys } from "../../utils/utils";
 import { anchorSchema, buyItemSchema, buyRoomBoostSchema, buyVoiceTimeSchema, changeRoomPrivilegesSchema, channelSchema, emoteSchema, floorHitSchema, getConversationSchema, getMessageSchema, getOutfitSchema, getRoomPrivilegeSchema, inviteSpeakerSchema, leaveConversationSchema, messageMediaSchema, moderationSchema, moveUserToRoomSchema, positionSchema, removeSpeakerSchema, roomPermissionSchema, sendBulkMessageSchema, sendMessageSchema, setOutfitSchema, teleportSchema, tipUserSchema, userSchema, validate, validateAndThrow, validateEnum, whisperSchema } from "../../utils/validation";
 import { Highrise } from "../highrise";
@@ -222,9 +223,20 @@ class RequestEvent {
             validateAndThrow(validate(data, tipUserSchema));
             validateAndThrow(validateEnum(data.goldBar, GoldBars));
 
-            const tipUserStrategy = new TipUserHandler();
-            const handler = new RequestEventStrategy(this.hr, tipUserStrategy);
-            handler.execute(data);
+            if (!this.hr.isConnected()) {
+                throw new WebSocketError("WebSocket is not open. Message cannot be sent");
+            }
+            // The request carries a rid, so its reply must be tracked: untracked replies are
+            // dropped as stale. Failures surface as an Error event, as before.
+            const handler = new RequestEventWithPromiseStrategy(this.hr, new TipUserHandler());
+            handler.execute(data).then(
+                (response: any) => {
+                    if (response?.result && response.result !== 'success') {
+                        this.hr.emit(EmitEvent.Error, `Tip to ${data.userId} failed: ${response.result}`);
+                    }
+                },
+                (error: Error) => this.hr.emit(EmitEvent.Error, error.message),
+            );
 
         } catch (error) {
             throw error;
